@@ -983,6 +983,39 @@ fn build_with_all_llvm_features() {
 }
 
 #[test]
+fn build_with_multiple_features_flags() {
+    // Regression test for #342: `--features` used to be a single-value flag,
+    // so passing it more than once failed with "cannot be used multiple
+    // times". It must match `cargo`'s behavior and accumulate.
+    let project = project("build_multiple_features_flags").with_fuzz().build();
+
+    project
+        .cargo_fuzz()
+        .arg("add")
+        .arg("multiple_features_a")
+        .assert()
+        .success();
+
+    // Declare the features on the fuzz project so cargo accepts them.
+    let manifest_path = project.fuzz_dir().join("Cargo.toml");
+    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
+    std::fs::write(
+        &manifest_path,
+        manifest + "\n[features]\nfoo = []\nbar = []\n",
+    )
+    .unwrap();
+
+    project
+        .cargo_fuzz()
+        .arg("build")
+        .arg("--dev")
+        .arg("--features=foo")
+        .arg("--features=bar")
+        .assert()
+        .success();
+}
+
+#[test]
 fn run_with_different_fuzz_dir() {
     let (fuzz_dir, mut project_builder) = project_with_fuzz_dir(
         "project_likes_to_move_it",

@@ -76,8 +76,8 @@ pub struct BuildOptions {
     pub all_features: bool,
 
     /// Build artifacts with given Cargo feature enabled
-    #[arg(long)]
-    pub features: Option<String>,
+    #[arg(long, value_delimiter = ',')]
+    pub features: Vec<String>,
 
     /// Use a specific sanitizer
     #[arg(short, long, value_enum, default_value = "address")]
@@ -233,8 +233,8 @@ impl stdfmt::Display for BuildOptions {
             write!(f, " --all-features")?;
         }
 
-        if let Some(feature) = &self.features {
-            write!(f, " --features={}", feature)?;
+        if !self.features.is_empty() {
+            write!(f, " --features={}", self.features.join(","))?;
         }
 
         match self.sanitizer {
@@ -311,7 +311,7 @@ mod test {
             verbose: false,
             no_default_features: false,
             all_features: false,
-            features: None,
+            features: Vec::new(),
             build_std: false,
             careful_mode: false,
             sanitizer: Sanitizer::Address,
@@ -356,7 +356,7 @@ mod test {
                 ..default_opts.clone()
             },
             BuildOptions {
-                features: Some(String::from("features")),
+                features: vec![String::from("features")],
                 ..default_opts.clone()
             },
             BuildOptions {

@@ -161,8 +161,8 @@ impl FuzzProject {
         if build.all_features {
             cmd.arg("--all-features");
         }
-        if let Some(ref features) = build.features {
-            cmd.arg("--features").arg(features);
+        if !build.features.is_empty() {
+            cmd.arg("--features").arg(build.features.join(","));
         }
         for flag in &build.unstable_flags {
             cmd.arg("-Z").arg(flag);
