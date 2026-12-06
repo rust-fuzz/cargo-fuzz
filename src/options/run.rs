@@ -5,6 +5,7 @@ use crate::{
 };
 use anyhow::Result;
 use clap::Parser;
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, Parser)]
 pub struct Run {
@@ -19,6 +20,11 @@ pub struct Run {
 
     #[command(flatten)]
     pub fuzz_dir_wrapper: FuzzDirWrapper,
+
+    /// Directory for libFuzzer to write artifacts to, used as-is instead of
+    /// `<fuzz-dir>/artifacts/<target>`
+    #[arg(long)]
+    pub artifact_dir: Option<PathBuf>,
 
     #[arg(
         short,

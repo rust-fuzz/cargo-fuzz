@@ -105,7 +105,7 @@ impl FuzzProject {
     pub fn add_target(&self, add: &options::Add, manifest: &Manifest) -> Result<()> {
         // Create corpus and artifact directories for the newly added target
         self.corpus_for(&add.target)?;
-        self.artifacts_for(&add.target)?;
+        self.artifacts_for(&add.target, None)?;
         self.create_target_template(&add.target, manifest)
             .with_context(|| format!("could not add target {:?}", add.target))
     }
@@ -335,7 +335,12 @@ impl FuzzProject {
         Ok(cmd)
     }
 
-    fn cargo_run(&self, build: &options::BuildOptions, fuzz_target: &str) -> Result<Command> {
+    fn cargo_run(
+        &self,
+        build: &options::BuildOptions,
+        fuzz_target: &str,
+        artifact_dir: Option<&Path>,
+    ) -> Result<Command> {
         let mut cmd = self.cargo("run", build)?;
         cmd.arg("--bin").arg(fuzz_target);
 
@@ -344,7 +349,7 @@ impl FuzzProject {
         }
 
         let mut artifact_arg = ffi::OsString::from("-artifact_prefix=");
-        artifact_arg.push(self.artifacts_for(fuzz_target)?);
+        artifact_arg.push(self.artifacts_for(fuzz_target, artifact_dir)?);
         cmd.arg("--").arg(artifact_arg);
 
         Ok(cmd)
@@ -406,11 +411,12 @@ impl FuzzProject {
     fn get_artifacts_since(
         &self,
         target: &str,
+        artifact_dir: Option<&Path>,
         since: &time::SystemTime,
     ) -> Result<HashSet<PathBuf>> {
         let mut artifacts = HashSet::new();
 
-        let artifacts_dir = self.artifacts_for(target)?;
+        let artifacts_dir = self.artifacts_for(target, artifact_dir)?;
 
         for entry in fs::read_dir(&artifacts_dir).with_context(|| {
             format!(
@@ -445,11 +451,12 @@ impl FuzzProject {
         &self,
         build: &BuildOptions,
         target: &str,
+        artifact_dir: Option<&Path>,
         artifact: &Path,
     ) -> Result<String> {
         let debug_output = tempfile::NamedTempFile::new().context("failed to create temp file")?;
 
-        let mut cmd = self.cargo_run(build, target)?;
+        let mut cmd = self.cargo_run(build, target, artifact_dir)?;
         cmd.stdin(Stdio::null());
         cmd.env("RUST_LIBFUZZER_DEBUG_PATH", debug_output.path());
         cmd.arg(artifact);
@@ -492,7 +499,12 @@ impl FuzzProject {
         }
 
         let debug = self
-            .run_fuzz_target_debug_formatter(&debugfmt.build, &debugfmt.target, &debugfmt.input)
+            .run_fuzz_target_debug_formatter(
+                &debugfmt.build,
+                &debugfmt.target,
+                None,
+                &debugfmt.input,
+            )
             .with_context(|| {
                 format!(
                     "failed to run `cargo fuzz fmt` on input: {}",
@@ -511,7 +523,7 @@ impl FuzzProject {
     /// Fuzz a given fuzz target
     pub fn exec_fuzz(&self, run: &options::Run) -> Result<()> {
         self.exec_build(BuildMode::Build, &run.build, Some(&run.target))?;
-        let mut cmd = self.cargo_run(&run.build, &run.target)?;
+        let mut cmd = self.cargo_run(&run.build, &run.target, run.artifact_dir.as_deref())?;
 
         for arg in &run.args {
             cmd.arg(arg);
@@ -548,7 +560,8 @@ impl FuzzProject {
         // Get and print the `Debug` formatting of any new artifacts, along with
         // tips about how to reproduce failures and/or minimize test cases.
 
-        let new_artifacts = self.get_artifacts_since(&run.target, &before_fuzzing)?;
+        let new_artifacts =
+            self.get_artifacts_since(&run.target, run.artifact_dir.as_deref(), &before_fuzzing)?;
 
         for artifact in new_artifacts {
             // To make the artifact a little easier to read, strip the current
@@ -562,9 +575,12 @@ impl FuzzProject {
             // likely just means that we're dealing with a fuzz target that uses
             // an older version of the libfuzzer crate, and doesn't support
             // `RUST_LIBFUZZER_DEBUG_PATH`.
-            if let Ok(debug) =
-                self.run_fuzz_target_debug_formatter(&run.build, &run.target, artifact)
-            {
+            if let Ok(debug) = self.run_fuzz_target_debug_formatter(
+                &run.build,
+                &run.target,
+                run.artifact_dir.as_deref(),
+                artifact,
+            ) {
                 eprintln!("Output of `std::fmt::Debug`:\n");
                 for l in debug.lines() {
                     eprintln!("\t{}", l);
@@ -578,15 +594,17 @@ impl FuzzProject {
                 format!(" --fuzz-dir {}", self.fuzz_dir().display())
             };
 
+            let artifact_dir = artifact_dir_flag(run.artifact_dir.as_deref());
+
             eprintln!(
-                "Reproduce with:\n\n\tcargo fuzz run{fuzz_dir}{options} {target} {artifact}\n",
+                "Reproduce with:\n\n\tcargo fuzz run{fuzz_dir}{artifact_dir}{options} {target} {artifact}\n",
                 fuzz_dir = &fuzz_dir,
                 options = &run.build,
                 target = &run.target,
                 artifact = artifact.display()
             );
             eprintln!(
-                "Minimize test case with:\n\n\tcargo fuzz tmin{fuzz_dir}{options} {target} {artifact}\n",
+                "Minimize test case with:\n\n\tcargo fuzz tmin{fuzz_dir}{artifact_dir}{options} {target} {artifact}\n",
                 fuzz_dir = &fuzz_dir,
                 options = &run.build,
                 target = &run.target,
@@ -600,7 +618,7 @@ impl FuzzProject {
 
     pub fn exec_tmin(&self, tmin: &options::Tmin) -> Result<()> {
         self.exec_build(BuildMode::Build, &tmin.build, Some(&tmin.target))?;
-        let mut cmd = self.cargo_run(&tmin.build, &tmin.target)?;
+        let mut cmd = self.cargo_run(&tmin.build, &tmin.target, tmin.artifact_dir.as_deref())?;
         cmd.arg("-minimize_crash=1")
             .arg(format!("-runs={}", tmin.runs))
             .arg(&tmin.test_case);
@@ -635,7 +653,7 @@ impl FuzzProject {
         // but it seems to work. I don't want to parse libfuzzer's stderr output
         // and hope it never changes.
         let minimized_artifact = self
-            .get_artifacts_since(&tmin.target, &before_tmin)?
+            .get_artifacts_since(&tmin.target, tmin.artifact_dir.as_deref(), &before_tmin)?
             .into_iter()
             .max_by_key(|a| {
                 a.metadata()
@@ -653,9 +671,12 @@ impl FuzzProject {
             // likely just means that we're dealing with a fuzz target that uses
             // an older version of the libfuzzer crate, and doesn't support
             // `RUST_LIBFUZZER_DEBUG_PATH`.
-            if let Ok(debug) =
-                self.run_fuzz_target_debug_formatter(&tmin.build, &tmin.target, artifact)
-            {
+            if let Ok(debug) = self.run_fuzz_target_debug_formatter(
+                &tmin.build,
+                &tmin.target,
+                tmin.artifact_dir.as_deref(),
+                artifact,
+            ) {
                 eprintln!("Output of `std::fmt::Debug`:\n");
                 for l in debug.lines() {
                     eprintln!("\t{}", l);
@@ -670,8 +691,9 @@ impl FuzzProject {
             };
 
             eprintln!(
-                "Reproduce with:\n\n\tcargo fuzz run{fuzz_dir}{options} {target} {artifact}\n",
+                "Reproduce with:\n\n\tcargo fuzz run{fuzz_dir}{artifact_dir}{options} {target} {artifact}\n",
                 fuzz_dir = &fuzz_dir,
+                artifact_dir = artifact_dir_flag(tmin.artifact_dir.as_deref()),
                 options = &tmin.build,
                 target = &tmin.target,
                 artifact = artifact.display()
@@ -683,7 +705,7 @@ impl FuzzProject {
 
     pub fn exec_cmin(&self, cmin: &options::Cmin) -> Result<()> {
         self.exec_build(BuildMode::Build, &cmin.build, Some(&cmin.target))?;
-        let mut cmd = self.cargo_run(&cmin.build, &cmin.target)?;
+        let mut cmd = self.cargo_run(&cmin.build, &cmin.target, None)?;
 
         for arg in &cmin.args {
             cmd.arg(arg);
@@ -1023,10 +1045,16 @@ impl FuzzProject {
         Ok(p)
     }
 
-    fn artifacts_for(&self, target: &str) -> Result<PathBuf> {
-        let mut p = self.fuzz_dir().to_owned();
-        p.push("artifacts");
-        p.push(target);
+    fn artifacts_for(&self, target: &str, artifact_dir: Option<&Path>) -> Result<PathBuf> {
+        let mut p = match artifact_dir {
+            Some(dir) => dir.to_owned(),
+            None => {
+                let mut p = self.fuzz_dir().to_owned();
+                p.push("artifacts");
+                p.push(target);
+                p
+            }
+        };
 
         // This adds a trailing slash, which is necessary for libFuzzer, because
         // it does simple string concatenation when joining paths.
@@ -1197,6 +1225,13 @@ fn find_package() -> Result<PathBuf> {
         }
     }
     bail!("could not find a cargo project")
+}
+
+/// The ` --artifact-dir <dir>` part of a suggested command, if one was given.
+fn artifact_dir_flag(artifact_dir: Option<&Path>) -> String {
+    artifact_dir
+        .map(|dir| format!(" --artifact-dir {}", dir.display()))
+        .unwrap_or_default()
 }
 
 fn strip_current_dir_prefix(path: &Path) -> &Path {
