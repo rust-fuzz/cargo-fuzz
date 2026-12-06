@@ -4,10 +4,8 @@ Released YYYY-MM-DD.
 
 ### Added
 
-* Added `--artifact-dir` to `cargo fuzz run` and `cargo fuzz tmin` to choose
-  where libFuzzer writes artifacts, instead of `<fuzz-dir>/artifacts/<target>`.
-  The directory is used as-is, so a fuzz project in a read-only location can
-  still be fuzzed.
+* Added `--artifact-dir <DIR>` to `cargo fuzz run` and `cargo fuzz tmin` to
+  write libFuzzer artifacts to `<DIR>` instead of `<fuzz-dir>/artifacts/<target>`.
 
 ### Changed
 
