@@ -243,6 +243,14 @@ impl stdfmt::Display for BuildOptions {
             _ => write!(f, " --sanitizer={}", self.sanitizer)?,
         }
 
+        if self.build_std {
+            write!(f, " --build-std")?;
+        }
+
+        if self.careful_mode {
+            write!(f, " --careful")?;
+        }
+
         if self.triple != crate::utils::default_target() {
             write!(f, " --target={}", self.triple)?;
         }
@@ -253,6 +261,39 @@ impl stdfmt::Display for BuildOptions {
 
         if let Some(target_dir) = &self.target_dir {
             write!(f, " --target-dir={}", target_dir)?;
+        }
+
+        if let Some(codegen_units) = self.codegen_units {
+            write!(f, " --codegen-units={}", codegen_units)?;
+        }
+
+        // Only `=false` changes the default behavior of these two options.
+        if self.strip_dead_code == Some(Some(false)) {
+            write!(f, " --strip-dead-code=false")?;
+        }
+
+        if self.no_cfg_fuzzing {
+            write!(f, " --no-cfg-fuzzing")?;
+        }
+
+        if self.no_trace_compares {
+            write!(f, " --no-trace-compares")?;
+        }
+
+        if self.trace_div {
+            write!(f, " --trace-div")?;
+        }
+
+        if self.trace_gep {
+            write!(f, " --trace-gep")?;
+        }
+
+        if self.disable_branch_folding == Some(Some(false)) {
+            write!(f, " --disable-branch-folding=false")?;
+        }
+
+        if self.no_include_main_msvc {
+            write!(f, " --no-include-main-msvc")?;
         }
 
         if self.coverage {
@@ -377,6 +418,46 @@ mod test {
             },
             BuildOptions {
                 coverage: false,
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                build_std: true,
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                careful_mode: true,
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                codegen_units: Some(16),
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                strip_dead_code: Some(Some(false)),
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                no_cfg_fuzzing: true,
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                no_trace_compares: true,
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                trace_div: true,
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                trace_gep: true,
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                disable_branch_folding: Some(Some(false)),
+                ..default_opts.clone()
+            },
+            BuildOptions {
+                no_include_main_msvc: true,
                 ..default_opts
             },
         ];
