@@ -4,7 +4,8 @@ Released YYYY-MM-DD.
 
 ### Added
 
-* TODO (or remove section if none)
+* Added `--artifact-dir <DIR>` to `cargo fuzz run` and `cargo fuzz tmin` to
+  write libFuzzer artifacts to `<DIR>` instead of `<fuzz-dir>/artifacts/<target>`.
 
 ### Changed
 

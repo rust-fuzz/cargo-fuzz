@@ -18,6 +18,11 @@ pub struct Tmin {
     /// Name of the fuzz target
     pub target: String,
 
+    /// Directory for libFuzzer to write artifacts to, used as-is instead of
+    /// `<fuzz-dir>/artifacts/<target>`
+    #[arg(long)]
+    pub artifact_dir: Option<PathBuf>,
+
     #[arg(
         short = 'r',
         long,

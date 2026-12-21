@@ -342,6 +342,48 @@ fn run_with_crash() {
 }
 
 #[test]
+fn run_with_artifact_dir() {
+    let project = project("run_with_artifact_dir")
+        .with_fuzz()
+        .fuzz_target(
+            "yes_crash",
+            r#"
+                #![no_main]
+                use libfuzzer_sys::fuzz_target;
+
+                fuzz_target!(|data: &[u8]| {
+                    run_with_artifact_dir::fail_fuzzing(data);
+                });
+            "#,
+        )
+        .build();
+
+    project
+        .cargo_fuzz()
+        .arg("run")
+        .arg("--sanitizer=none")
+        .arg("--artifact-dir")
+        .arg("custom_artifacts")
+        .arg("yes_crash")
+        .arg("--")
+        .arg("-runs=1000")
+        .assert()
+        .stderr(
+            predicate::str::contains("Failing input:\n\n\tcustom_artifacts/crash-")
+                .and(predicate::str::contains(
+                    "cargo fuzz run --artifact-dir custom_artifacts --sanitizer=none yes_crash custom_artifacts/crash-",
+                ))
+                .and(predicate::str::contains(
+                    "cargo fuzz tmin --artifact-dir custom_artifacts --sanitizer=none yes_crash custom_artifacts/crash-",
+                )),
+        )
+        .failure();
+
+    assert!(project.root().join("custom_artifacts").is_dir());
+    assert!(!project.root().join("fuzz").join("artifacts").exists());
+}
+
+#[test]
 fn run_with_coverage() {
     let target = "with_coverage";
 
@@ -778,6 +820,49 @@ fn tmin() {
                 )),
         )
         .success();
+}
+
+#[test]
+fn tmin_with_artifact_dir() {
+    let corpus = Path::new("fuzz").join("corpus").join("i_hate_zed");
+    let test_case = corpus.join("test-case");
+    let project = project("tmin_with_artifact_dir")
+        .with_fuzz()
+        .fuzz_target(
+            "i_hate_zed",
+            r#"
+                #![no_main]
+                use libfuzzer_sys::fuzz_target;
+
+                fuzz_target!(|data: &[u8]| {
+                    let s = String::from_utf8_lossy(data);
+                    if s.contains('z') {
+                        panic!("nooooooooo");
+                    }
+                });
+            "#,
+        )
+        .file(&test_case, "pack my box with five dozen liquor jugs")
+        .build();
+    let test_case = project.root().join(test_case);
+    project
+        .cargo_fuzz()
+        .arg("tmin")
+        .arg("i_hate_zed")
+        .arg("--sanitizer=none")
+        .arg("--artifact-dir")
+        .arg("custom_artifacts")
+        .arg(&test_case)
+        .assert()
+        .stderr(
+            predicates::str::contains("Minimized artifact:\n\n\tcustom_artifacts/minimized-from-")
+                .and(predicate::str::contains(
+                    "cargo fuzz run --artifact-dir custom_artifacts --sanitizer=none i_hate_zed custom_artifacts/minimized-from-",
+                )),
+        )
+        .success();
+
+    assert!(!project.root().join("fuzz").join("artifacts").exists());
 }
 
 #[test]
