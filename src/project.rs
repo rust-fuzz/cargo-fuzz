@@ -22,6 +22,34 @@ pub struct FuzzProject {
     targets: Vec<String>,
 }
 
+/// Set the default runtime options for the asan and tsan sanitizers on `cmd`.
+///
+/// Merge them to the given options, so users can still provide their own
+/// options to e.g. disable the leak sanitizer. Options are colon-separated.
+fn set_sanitizer_options(cmd: &mut Command, sanitizer: Sanitizer) {
+    match sanitizer {
+        Sanitizer::Address => {
+            let mut asan_opts = env::var("ASAN_OPTIONS").unwrap_or_default();
+            if !asan_opts.is_empty() {
+                asan_opts.push(':');
+            }
+            asan_opts.push_str("detect_odr_violation=0");
+            cmd.env("ASAN_OPTIONS", asan_opts);
+        }
+
+        Sanitizer::Thread => {
+            let mut tsan_opts = env::var("TSAN_OPTIONS").unwrap_or_default();
+            if !tsan_opts.is_empty() {
+                tsan_opts.push(':');
+            }
+            tsan_opts.push_str("report_signal_unsafe=0");
+            cmd.env("TSAN_OPTIONS", tsan_opts);
+        }
+
+        _ => {}
+    }
+}
+
 impl FuzzProject {
     /// Creates a new instance.
     //
@@ -307,30 +335,7 @@ impl FuzzProject {
         }
         cmd.env("RUSTFLAGS", rustflags);
 
-        // For asan and tsan we have default options. Merge them to the given
-        // options, so users can still provide their own options to e.g. disable
-        // the leak sanitizer.  Options are colon-separated.
-        match build.sanitizer {
-            Sanitizer::Address => {
-                let mut asan_opts = env::var("ASAN_OPTIONS").unwrap_or_default();
-                if !asan_opts.is_empty() {
-                    asan_opts.push(':');
-                }
-                asan_opts.push_str("detect_odr_violation=0");
-                cmd.env("ASAN_OPTIONS", asan_opts);
-            }
-
-            Sanitizer::Thread => {
-                let mut tsan_opts = env::var("TSAN_OPTIONS").unwrap_or_default();
-                if !tsan_opts.is_empty() {
-                    tsan_opts.push(':');
-                }
-                tsan_opts.push_str("report_signal_unsafe=0");
-                cmd.env("TSAN_OPTIONS", tsan_opts);
-            }
-
-            _ => {}
-        }
+        set_sanitizer_options(&mut cmd, build.sanitizer);
 
         Ok(cmd)
     }
@@ -912,6 +917,7 @@ impl FuzzProject {
 
         let bin_path = self.get_coverage_bin_path(coverage)?;
         let mut cmd = Command::new(bin_path);
+        set_sanitizer_options(&mut cmd, coverage.build.sanitizer);
 
         cmd.env(
             "LLVM_PROFILE_FILE",
@@ -939,6 +945,7 @@ impl FuzzProject {
     ) -> Result<Command> {
         let bin_path = self.get_coverage_bin_path(coverage)?;
         let mut cmd = Command::new(bin_path);
+        set_sanitizer_options(&mut cmd, coverage.build.sanitizer);
 
         cmd.env(
             "LLVM_PROFILE_FILE",

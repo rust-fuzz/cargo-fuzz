@@ -383,6 +383,45 @@ fn run_with_coverage() {
 }
 
 #[test]
+fn coverage_disables_asan_odr_violation_detection() {
+    let target = "coverage_odr";
+
+    let project = project("coverage_disables_asan_odr_violation_detection")
+        .with_fuzz()
+        .fuzz_target(
+            target,
+            r#"
+                #![no_main]
+                use libfuzzer_sys::fuzz_target;
+
+                fuzz_target!(|data: &[u8]| {
+                    let opts = std::env::var("ASAN_OPTIONS").unwrap_or_default();
+                    assert!(opts.contains("detect_odr_violation=0"), "ASAN_OPTIONS={opts:?}");
+                    println!("{:?}", data);
+                });
+            "#,
+        )
+        .build();
+
+    project
+        .cargo_fuzz()
+        .arg("run")
+        .arg(target)
+        .arg("--")
+        .arg("-runs=100")
+        .assert()
+        .success();
+
+    project
+        .cargo_fuzz()
+        .arg("coverage")
+        .arg(target)
+        .assert()
+        .stderr(predicate::str::contains("Coverage data merged and saved"))
+        .success();
+}
+
+#[test]
 fn run_without_sanitizer_with_crash() {
     let project = project("run_without_sanitizer_with_crash")
         .with_fuzz()
