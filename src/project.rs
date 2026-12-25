@@ -1139,13 +1139,28 @@ pub struct Manifest {
 
 impl Manifest {
     pub fn parse() -> Result<Self> {
-        let metadata = MetadataCommand::new().no_deps().exec()?;
-        let package = metadata.packages.first().with_context(|| {
-            anyhow!(
-                "Expected to find at least one package in {}",
-                metadata.target_directory
-            )
-        })?;
+        let package_dir = find_package()?;
+        let manifest_path = package_dir.join("Cargo.toml");
+        let metadata = MetadataCommand::new()
+            .manifest_path(&manifest_path)
+            .no_deps()
+            .exec()?;
+        let canonical_manifest = fs::canonicalize(&manifest_path).unwrap_or(manifest_path);
+        let package = metadata
+            .packages
+            .iter()
+            .find(|p| {
+                fs::canonicalize(p.manifest_path.as_std_path())
+                    .map(|path| path == canonical_manifest)
+                    .unwrap_or(false)
+            })
+            .or_else(|| metadata.packages.first())
+            .with_context(|| {
+                anyhow!(
+                    "Expected to find at least one package in {}",
+                    metadata.target_directory
+                )
+            })?;
         let crate_name = package.name.clone();
         let edition = Some(String::from(package.edition.as_str()));
 

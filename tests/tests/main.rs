@@ -163,6 +163,100 @@ fn init_defines_correct_dependency() {
 }
 
 #[test]
+fn init_selects_root_package_in_workspace() {
+    let project_name = "z_root_pkg";
+    let project = project(project_name)
+        .file(
+            "Cargo.toml",
+            &format!(
+                r#"
+                    [workspace]
+                    members = ["examples/async"]
+
+                    [package]
+                    name = "{name}"
+                    version = "1.0.0"
+                    edition = "2021"
+                "#,
+                name = project_name
+            ),
+        )
+        .file(
+            "examples/async/Cargo.toml",
+            r#"
+                [package]
+                name = "async"
+                version = "0.1.0"
+                edition = "2021"
+            "#,
+        )
+        .file("examples/async/src/main.rs", "fn main() {}")
+        .build();
+
+    project.cargo_fuzz().arg("init").assert().success();
+    let cargo_toml = fs::read_to_string(project.fuzz_cargo_toml()).unwrap();
+    assert!(
+        cargo_toml.contains(&format!("[dependencies.{project_name}]\npath = \"..\"")),
+        "unexpected fuzz/Cargo.toml:\n{cargo_toml}"
+    );
+    assert!(
+        cargo_toml.contains(&format!("name = \"{project_name}-fuzz\"")),
+        "unexpected fuzz/Cargo.toml:\n{cargo_toml}"
+    );
+}
+
+#[test]
+fn init_selects_member_package_in_workspace() {
+    let project = project("z_root_pkg")
+        .file(
+            "Cargo.toml",
+            r#"
+                [workspace]
+                members = [".", "examples/async", "crates/member_pkg"]
+
+                [package]
+                name = "z_root_pkg"
+                version = "1.0.0"
+                edition = "2021"
+            "#,
+        )
+        .file(
+            "examples/async/Cargo.toml",
+            r#"
+                [package]
+                name = "async"
+                version = "0.1.0"
+                edition = "2021"
+            "#,
+        )
+        .file("examples/async/src/main.rs", "fn main() {}")
+        .file(
+            "crates/member_pkg/Cargo.toml",
+            r#"
+                [package]
+                name = "member_pkg"
+                version = "0.1.0"
+                edition = "2021"
+            "#,
+        )
+        .file("crates/member_pkg/src/lib.rs", "")
+        .build();
+
+    project
+        .cargo_fuzz()
+        .current_dir(project.root().join("crates/member_pkg"))
+        .arg("init")
+        .assert()
+        .success();
+    let cargo_toml =
+        fs::read_to_string(project.root().join("crates/member_pkg/fuzz/Cargo.toml")).unwrap();
+    assert!(
+        cargo_toml.contains("[dependencies.member_pkg]\npath = \"..\""),
+        "unexpected fuzz/Cargo.toml:\n{cargo_toml}"
+    );
+}
+
+#[test]
 fn init_with_libfuzzer() {
     let project = project("init_with_libfuzzer").build();
     project
